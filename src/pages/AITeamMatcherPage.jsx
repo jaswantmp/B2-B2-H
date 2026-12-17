@@ -16,6 +16,12 @@ export default function AITeamMatcherPage() {
   const [usage, setUsage] = useState(null)
   const [explainingId, setExplainingId] = useState(null)
 
+  useEffect(() => {
+    if (!user || user.onboarding_completed === false) return
+    fetchMatches()
+    fetchUsage()
+  }, [user])
+
   if (user && user.onboarding_completed === false) {
     return (
       <div className="p-4 sm:p-6 lg:p-8 max-w-4xl min-h-[70vh] flex flex-col items-center justify-center text-center space-y-5">
@@ -36,11 +42,6 @@ export default function AITeamMatcherPage() {
       </div>
     )
   }
-
-  useEffect(() => {
-    fetchMatches()
-    fetchUsage()
-  }, [user])
 
   const fetchUsage = async () => {
     if (!user) return

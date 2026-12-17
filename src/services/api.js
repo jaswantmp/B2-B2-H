@@ -9,8 +9,9 @@ import {
   notifications, myTeam, currentUser,
 } from './data.js'
 
-const BASE = import.meta.env.VITE_API_BASE || ''
+const BASE = (import.meta.env.VITE_API_BASE || '').trim().replace(/\/+$/, '').replace(/\/api\/v1$/, '')
 console.log("BASE =", BASE)
+let mockMyTeam = myTeam
 
 export function normalizeBuilder(b) {
   if (!b) return b
@@ -456,7 +457,7 @@ export async function getMyTeam() {
   }
 
   await delay()
-  return myTeam
+  return mockMyTeam
 }
 
 // GET /api/v1/teams/invites
@@ -522,7 +523,7 @@ export async function createTeam(data) {
     healthScores: {},
     missingRoles: [],
   }
-  myTeam = newTeam
+  mockMyTeam = newTeam
   return newTeam
 }
 

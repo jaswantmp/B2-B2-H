@@ -20,12 +20,25 @@ client = genai.Client(
 class GeminiQuotaExceededException(Exception):
     pass
 
-def generate_project_idea(domain: str, difficulty: str) -> ProjectIdeaResponse:
+def generate_project_idea(
+    domain: str,
+    difficulty: str,
+    skills: list[str] | None = None,
+    theme: str | None = None,
+    team_size: int | None = None,
+) -> ProjectIdeaResponse:
+    skills_text = ", ".join(s.strip() for s in (skills or []) if isinstance(s, str) and s.strip()) or "Any"
+    theme_text = theme.strip() if isinstance(theme, str) and theme.strip() else "General"
+    team_size_text = str(team_size) if team_size else "Flexible"
+
     prompt = f"""
-    Generate a hackathon project idea.
+    Generate a hackathon project idea tailored to these team constraints:
 
     Domain: {domain}
     Difficulty: {difficulty}
+    Team Skills: {skills_text}
+    Hackathon Theme: {theme_text}
+    Target Team Size: {team_size_text}
     """
 
     try:
@@ -90,7 +103,9 @@ def generate_match_explanation(
             model="gemini-2.5-flash",
             contents=prompt
         )
-        explanation = response.text.strip()
+        explanation = (response.text or "").strip()
+        if not explanation:
+            raise RuntimeError("Gemini returned an empty match explanation.")
         logger.info(
             f"[GEMINI CALL SUCCESS] feature_name=team_matcher "
             f"timestamp={datetime.utcnow().isoformat()}"

@@ -7,11 +7,14 @@ back to its pristine seeded state so evaluators and judges can freely interact
 with the platform without permanently modifying demo data.
 """
 
+import threading
+import time
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy import or_, text
 from pydantic import BaseModel, EmailStr
 
+from app.config import settings
 from app.database import get_db
 from app.models.user import User, Skill, UserSkill, AvailabilityStatus
 from app.models.team import Team, TeamMember, TeamInvite
@@ -25,6 +28,8 @@ router = APIRouter(prefix="/demo", tags=["demo"])
 
 # Strictly allow ONLY the official demo account
 OFFICIAL_DEMO_EMAIL = "demo@b2b2h.com"
+_reset_lock = threading.Lock()
+_last_reset_ts: float = 0.0
 
 
 class ResetDemoRequest(BaseModel):
@@ -46,6 +51,14 @@ def reset_demo_account(
     
     Strictly restricted to the official demo email ('demo@b2b2h.com').
     """
+    global _last_reset_ts
+
+    if not settings.enable_demo_reset:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo reset is disabled in this environment."
+        )
+
     target_email = (body.email if body and body.email else OFFICIAL_DEMO_EMAIL).strip().lower()
     
     if target_email != OFFICIAL_DEMO_EMAIL:
@@ -53,6 +66,15 @@ def reset_demo_account(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Reset endpoint is strictly restricted to the official demo account (demo@b2b2h.com)."
         )
+
+    with _reset_lock:
+        now = time.monotonic()
+        if _last_reset_ts > 0 and (now - _last_reset_ts) < settings.demo_reset_cooldown_seconds:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Demo reset cooldown active. Please wait a few seconds before trying again."
+            )
+        _last_reset_ts = now
 
     try:
         # 1. Find demo user or create default if missing

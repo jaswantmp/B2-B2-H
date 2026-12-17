@@ -41,7 +41,13 @@ class AIService:
 
         try:
             # 4. Invoke Gemini API
-            project_idea = generate_project_idea(domain, difficulty)
+            project_idea = generate_project_idea(
+                domain=domain,
+                difficulty=difficulty,
+                skills=request_data.skills,
+                theme=request_data.theme,
+                team_size=request_data.team_size,
+            )
             
             # 5. Success - Increment Count & Save Cache
             AILimitService.increment_usage(db, user_id, feature_name)

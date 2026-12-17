@@ -1,6 +1,8 @@
 from functools import lru_cache
-from pydantic import model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+INSECURE_DEFAULT_SECRET_KEY = "change-this-secret-key-in-production-please"
 
 
 class Settings(BaseSettings):
@@ -9,18 +11,22 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        populate_by_name=True,
     )
 
     app_env: str = "development"
     database_url: str = "postgresql://b2b2h_user:password@localhost:5432/b2b2h_db"
-    secret_key: str = "change-this-secret-key-in-production-please"
+    secret_key: str = Field(
+        default=INSECURE_DEFAULT_SECRET_KEY,
+        validation_alias=AliasChoices("SECRET_KEY", "JWT_SECRET_KEY"),
+    )
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 1440
 
     github_api_url: str = "https://api.github.com"
     github_token: str = ""
 
-    allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,https://b2-b2-h.vercel.app"
+    allowed_origins: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,https://b2-b2-h.vercel.app,https://b-2-b2-h.vercel.app"
     app_name: str = "B2B2H"
     debug: bool = False
 
@@ -36,10 +42,24 @@ class Settings(BaseSettings):
     frontend_url: str = "https://b2-b2-h.vercel.app"
     password_reset_token_expire_minutes: int = 30
     password_reset_cooldown_seconds: int = 60
+    enable_demo_reset: bool = True
+    demo_reset_cooldown_seconds: int = 10
 
     @model_validator(mode="after")
-    def validate_production_smtp(self) -> "Settings":
+    def validate_production_config(self) -> "Settings":
         if self.app_env.strip().lower() == "production":
+            key = (self.secret_key or "").strip()
+            if (
+                not key
+                or key == INSECURE_DEFAULT_SECRET_KEY
+                or key.lower().startswith("change-this")
+                or len(key) < 32
+            ):
+                raise ValueError(
+                    "Production security validation failed: SECRET_KEY (or JWT_SECRET_KEY) "
+                    "must be set to a strong non-default value of at least 32 characters when APP_ENV=production."
+                )
+
             missing = []
             if not self.smtp_host or not self.smtp_host.strip():
                 missing.append("SMTP_HOST")

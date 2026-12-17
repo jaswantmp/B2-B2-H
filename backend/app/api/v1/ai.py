@@ -91,7 +91,7 @@ async def explain_team_match(
         )
 
     # Calculate match properties
-    score, reasons, recommended_role = TeamMatchService.calculate_match(user, target_user)
+    score, reasons, recommended_role, _ = TeamMatchService.calculate_match(user, target_user)
     user_skills = [us.skill.name for us in user.user_skills if us.skill]
     target_skills = [us.skill.name for us in target_user.user_skills if us.skill]
 

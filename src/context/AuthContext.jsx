@@ -5,7 +5,7 @@ import { resetDemoAccount, requestPasswordReset as apiRequestPasswordReset } fro
 const AuthContext = createContext(null)
 
 const STORAGE_KEY = 'b2b2h-auth'
-const BASE = import.meta.env.VITE_API_BASE || ''
+const BASE = (import.meta.env.VITE_API_BASE || '').trim().replace(/\/+$/, '').replace(/\/api\/v1$/, '')
 
 // ── Demo credentials ────────────────────────────────────────────────────────
 const DEMO_EMAIL    = 'demo@b2b2h.com'

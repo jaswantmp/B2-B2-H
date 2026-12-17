@@ -3,6 +3,7 @@ from jose import JWTError, jwt
 from app.config import settings
 from app.database import SessionLocal
 from app.models.user import User
+from app.models.team import TeamMember
 from app.models.chat import ChatMessage
 from app.api.v1.endpoints.connection_manager import ConnectionManager
 import logging
@@ -48,6 +49,16 @@ async def websocket_endpoint(websocket: WebSocket, team_id: str, token: str = Qu
         user = db.query(User).filter(User.id == user_id).first()
         if user is None or not user.is_active:
             logger.warning(f"[Chat] Rejected: User {user_id} not found or inactive")
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+            return
+
+        membership = (
+            db.query(TeamMember)
+            .filter(TeamMember.team_id == team_id, TeamMember.user_id == user.id)
+            .first()
+        )
+        if membership is None:
+            logger.warning(f"[Chat] Rejected: User {user_id} is not a member of team {team_id}")
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
             return
             
@@ -193,4 +204,4 @@ async def websocket_endpoint(websocket: WebSocket, team_id: str, token: str = Qu
 
 
 
-
+

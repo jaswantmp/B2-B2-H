@@ -8,5 +8,5 @@ services:
     envVars:
       - key: DATABASE_URL
         sync: false
-      - key: JWT_SECRET_KEY
+      - key: SECRET_KEY
         sync: false
