@@ -5,10 +5,11 @@ Uses isolated mocks/in-memory objects so it never touches production PostgreSQL 
 
 import os
 import sys
+import time
 import asyncio
 import unittest
 from types import SimpleNamespace
-from unittest.mock import MagicMock, AsyncMock, patch
+from unittest.mock import ANY, MagicMock, AsyncMock, patch
 
 backend_path = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if backend_path not in sys.path:
@@ -126,8 +127,6 @@ class TestDemoResetProtection(unittest.TestCase):
 
     def test_demo_reset_cooldown_blocks_rapid_calls(self):
         from app.api.v1 import demo as demo_module
-        demo_module._last_reset_ts = 9999999999.0  # far future monotonic? use current monotonic
-        import time
         demo_module._last_reset_ts = time.monotonic()
         with self.assertRaises(HTTPException) as ctx:
             demo_module.reset_demo_account(
@@ -151,17 +150,24 @@ class TestDemoResetProtection(unittest.TestCase):
 class TestAIRuntimeFixes(unittest.TestCase):
     def test_explain_team_match_unpacks_4_tuple(self):
         from app.api.v1.ai import explain_team_match
+        from app.models.user import Skill, User, UserSkill
         from app.schemas.ai import TeamMatchExplainRequest
 
-        fake_user = SimpleNamespace(
+        fake_user = User(
             id="u1",
             name="Alice",
-            user_skills=[SimpleNamespace(skill=SimpleNamespace(name="Python"))],
+            username="alice",
+            email="alice@example.com",
+            hashed_password="test-password-placeholder",
+            user_skills=[UserSkill(skill=Skill(name="Python"))],
         )
-        fake_target = SimpleNamespace(
+        fake_target = User(
             id="u2",
             name="Bob",
-            user_skills=[SimpleNamespace(skill=SimpleNamespace(name="React"))],
+            username="bob",
+            email="bob@example.com",
+            hashed_password="test-password-placeholder",
+            user_skills=[UserSkill(skill=Skill(name="React"))],
         )
 
         fake_db = MagicMock()
@@ -368,7 +374,7 @@ class TestProjectIdeaRetryAndErrors(unittest.TestCase):
         self.assertEqual(res.title, "HackFlow")
         self.assertEqual(mock_gen.call_count, 2)
         mock_sleep.assert_called_once()
-        mock_inc.assert_called_once_with(unittest.mock.ANY, "u1", "project_generator")
+        mock_inc.assert_called_once_with(ANY, "u1", "project_generator")
 
     def test_all_503_attempts_fail_returns_controlled_503_without_charging_quota(self):
         from google.genai.errors import ServerError

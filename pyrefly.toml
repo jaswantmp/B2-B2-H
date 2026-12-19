@@ -1,0 +1,5 @@
+# Pyrefly configuration for B2B2H
+# Point Pyrefly to the root .venv instead of backend/.venv
+project-includes = ["backend/**/*.py", "ml/**/*.py"]
+search-path = [".", "backend"]
+python-interpreter-path = ".venv/Scripts/python.exe"
