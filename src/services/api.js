@@ -786,6 +786,7 @@ export async function generateProjectIdea(domain, skills) {
   if (BASE) return request('/api/v1/ai/project-idea', {
     method: 'POST',
     body: JSON.stringify({ domain, skills }),
+    timeout: 25000,
   })
 
   await delay(1200)

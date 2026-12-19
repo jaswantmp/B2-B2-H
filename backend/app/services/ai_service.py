@@ -3,7 +3,12 @@ import logging
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 from app.schemas.ai import ProjectIdeaRequest, ProjectIdeaResponse
-from app.services.gemini_service import generate_project_idea, GeminiQuotaExceededException
+from google.genai.errors import APIError
+from app.services.gemini_service import (
+    generate_project_idea,
+    GeminiQuotaExceededException,
+    GeminiTransientException,
+)
 from app.services.ai_cache_service import AICacheService
 from app.services.ai_limit_service import AILimitService
 
@@ -61,6 +66,18 @@ class AIService:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="AI service temporarily unavailable because the Gemini API quota has been exhausted."
+            )
+        except GeminiTransientException as e:
+            logger.warning(f"Gemini API transient failure for domain {domain}: {str(e)}")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="AI service is temporarily busy. Please try again in a moment."
+            )
+        except APIError as e:
+            logger.error(f"Gemini API permanent error (code={getattr(e, 'code', None)}) for domain {domain}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="AI service could not process the request. Please verify configuration or try again later."
             )
         except HTTPException as e:
             # Propagate rate-limit or validation HTTP exceptions directly

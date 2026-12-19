@@ -127,6 +127,10 @@ export default function AIProjectIdeaPage() {
         setError(
           "⚠️ AI service temporarily unavailable.\n\nThe AI quota has been reached.\nPlease try again later."
         )
+      } else if (status === 503 || status === 502 || status === 504) {
+        setError(
+          errMsg || 'The AI service is temporarily busy. Your entered domain and skills are preserved—please click Generate Idea to try again.'
+        )
       } else {
         setError(errMsg || 'Failed to generate project idea. Please check your connection and try again.')
       }

@@ -22,7 +22,11 @@ from app.schemas.ai import (
 from app.services.ai_service import AIService
 from app.services.ai_limit_service import AILimitService, LIMITS
 from app.services.ai_cache_service import AICacheService
-from app.services.gemini_service import generate_match_explanation, GeminiQuotaExceededException
+from app.services.gemini_service import (
+    generate_match_explanation,
+    GeminiQuotaExceededException,
+    GeminiTransientException,
+)
 from app.services.team_match_service import TeamMatchService
 
 logger = logging.getLogger(__name__)
@@ -124,6 +128,12 @@ async def explain_team_match(
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="AI service temporarily unavailable because the Gemini API quota has been exhausted."
+        )
+    except GeminiTransientException as e:
+        logger.warning(f"Gemini API transient failure during match explanation: {str(e)}")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="AI service is temporarily busy. Please try again in a moment."
         )
     except Exception as e:
         logger.error(f"Failed to generate match explanation: {str(e)}", exc_info=True)

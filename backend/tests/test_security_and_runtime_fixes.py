@@ -342,5 +342,131 @@ class TestTeamMatchExplainEndpoint(unittest.TestCase):
         self.assertIn("Failed to generate match explanation", res.json()["detail"])
 
 
+class TestProjectIdeaRetryAndErrors(unittest.TestCase):
+    def tearDown(self):
+        app.dependency_overrides.clear()
+
+    def test_503_then_success_retries_and_charges_quota_once(self):
+        from google.genai.errors import ServerError
+        from app.services import gemini_service
+        from app.services.ai_service import AIService
+
+        ok_resp = SimpleNamespace(
+            text='{"title":"HackFlow","problem_statement":"P","solution":"S","key_features":["F1"],"tech_stack":["React","FastAPI"]}'
+        )
+        err_503 = ServerError(503, {"error": {"message": "overloaded", "status": "UNAVAILABLE"}})
+
+        with patch.object(gemini_service.client.models, "generate_content", side_effect=[err_503, ok_resp]) as mock_gen, \
+             patch("app.services.gemini_service.time.sleep") as mock_sleep, \
+             patch("app.services.ai_service.AICacheService.get_cached_response", return_value=None), \
+             patch("app.services.ai_service.AILimitService.check_limit"), \
+             patch("app.services.ai_service.AILimitService.increment_usage") as mock_inc, \
+             patch("app.services.ai_service.AICacheService.set_cached_response"):
+            req = ProjectIdeaRequest(domain="EdTech", skills=["React", "FastAPI"])
+            res = asyncio.run(AIService.generate_project_idea(MagicMock(), req, "u1"))
+
+        self.assertEqual(res.title, "HackFlow")
+        self.assertEqual(mock_gen.call_count, 2)
+        mock_sleep.assert_called_once()
+        mock_inc.assert_called_once_with(unittest.mock.ANY, "u1", "project_generator")
+
+    def test_all_503_attempts_fail_returns_controlled_503_without_charging_quota(self):
+        from google.genai.errors import ServerError
+        from app.services import gemini_service
+
+        err_503 = ServerError(503, {"error": {"message": "overloaded", "status": "UNAVAILABLE"}})
+        fake_user = SimpleNamespace(id="u1", name="Alice", is_active=True)
+        app.dependency_overrides[get_current_user] = lambda: fake_user
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        client = TestClient(app)
+
+        with patch.object(gemini_service.client.models, "generate_content", side_effect=[err_503, err_503, err_503]) as mock_gen, \
+             patch("app.services.gemini_service.time.sleep"), \
+             patch("app.services.ai_service.AICacheService.get_cached_response", return_value=None), \
+             patch("app.services.ai_service.AILimitService.check_limit"), \
+             patch("app.services.ai_service.AILimitService.increment_usage") as mock_inc, \
+             patch("app.services.ai_service.AICacheService.set_cached_response"):
+            res = client.post(
+                "/api/v1/ai/project-idea",
+                json={"domain": "FinTech", "skills": ["Python", "React"]},
+                headers={"Origin": "http://localhost:5173"},
+            )
+
+        self.assertEqual(res.status_code, 503)
+        self.assertEqual(mock_gen.call_count, 3)
+        mock_inc.assert_not_called()
+        self.assertIn("temporarily busy", res.json()["detail"].lower())
+
+    def test_permanent_auth_error_is_not_retried(self):
+        from google.genai.errors import ClientError
+        from app.services import gemini_service
+
+        err_401 = ClientError(401, {"error": {"message": "API key invalid", "status": "UNAUTHENTICATED"}})
+        fake_user = SimpleNamespace(id="u1", name="Alice", is_active=True)
+        app.dependency_overrides[get_current_user] = lambda: fake_user
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        client = TestClient(app)
+
+        with patch.object(gemini_service.client.models, "generate_content", side_effect=err_401) as mock_gen, \
+             patch("app.services.gemini_service.time.sleep") as mock_sleep, \
+             patch("app.services.ai_service.AICacheService.get_cached_response", return_value=None), \
+             patch("app.services.ai_service.AILimitService.check_limit"), \
+             patch("app.services.ai_service.AILimitService.increment_usage") as mock_inc:
+            res = client.post(
+                "/api/v1/ai/project-idea",
+                json={"domain": "HealthTech", "skills": ["Python"]},
+            )
+
+        self.assertEqual(res.status_code, 502)
+        self.assertEqual(mock_gen.call_count, 1)
+        mock_sleep.assert_not_called()
+        mock_inc.assert_not_called()
+        self.assertNotIn("API key", res.json()["detail"])
+
+    def test_project_idea_success_unchanged(self):
+        from app.services import gemini_service
+
+        ok_resp = SimpleNamespace(
+            text='{"title":"MediSync","problem_statement":"P","solution":"S","key_features":["F1"],"tech_stack":["Python","FastAPI"]}'
+        )
+        fake_user = SimpleNamespace(id="u1", name="Alice", is_active=True)
+        app.dependency_overrides[get_current_user] = lambda: fake_user
+        app.dependency_overrides[get_db] = lambda: MagicMock()
+        client = TestClient(app)
+
+        with patch.object(gemini_service.client.models, "generate_content", return_value=ok_resp), \
+             patch("app.services.ai_service.AICacheService.get_cached_response", return_value=None), \
+             patch("app.services.ai_service.AILimitService.check_limit"), \
+             patch("app.services.ai_service.AILimitService.increment_usage") as mock_inc, \
+             patch("app.services.ai_service.AICacheService.set_cached_response"):
+            res = client.post(
+                "/api/v1/ai/project-idea",
+                json={"domain": "HealthTech", "skills": ["Python", "FastAPI"], "team_size": 4},
+            )
+
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["title"], "MediSync")
+        mock_inc.assert_called_once()
+
+
+class TestDatabaseURLNormalization(unittest.TestCase):
+    def test_postgres_and_postgresql_urls_use_psycopg2(self):
+        from sqlalchemy.engine import make_url
+
+        for raw in [
+            "postgres://user:pass@localhost:5432/mydb",
+            "postgresql://user:pass@localhost:5432/mydb",
+            "postgresql+psycopg2://user:pass@localhost:5432/mydb",
+        ]:
+            cfg = Settings(_env_file=None, database_url=raw)
+            self.assertTrue(cfg.database_url.startswith("postgresql+psycopg2://"))
+            dialect = make_url(cfg.database_url).get_dialect()
+            self.assertEqual(dialect.__module__, "sqlalchemy.dialects.postgresql.psycopg2")
+
+    def test_sqlite_url_unchanged(self):
+        cfg = Settings(_env_file=None, database_url="sqlite:///./local.db")
+        self.assertEqual(cfg.database_url, "sqlite:///./local.db")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,5 +1,5 @@
 from functools import lru_cache
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 INSECURE_DEFAULT_SECRET_KEY = "change-this-secret-key-in-production-please"
@@ -44,6 +44,18 @@ class Settings(BaseSettings):
     password_reset_cooldown_seconds: int = 60
     enable_demo_reset: bool = True
     demo_reset_cooldown_seconds: int = 10
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        if not isinstance(value, str):
+            return value
+        url = value.strip()
+        if url.startswith("postgres://"):
+            return "postgresql+psycopg2://" + url[len("postgres://"):]
+        if url.startswith("postgresql://"):
+            return "postgresql+psycopg2://" + url[len("postgresql://"):]
+        return url
 
     @model_validator(mode="after")
     def validate_production_config(self) -> "Settings":
